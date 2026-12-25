@@ -1,46 +1,8 @@
 .venv/
-venv/
 __pycache__/
-*.py[cod]
-*.egg-info/
 .pytest_cache/
-.mypy_cache/
 .ruff_cache/
-.coverage
-htmlcov/
+native/target/
 dist/
-build/
-node_modules/
-
-# Runtime / local projects
-.open_edit/
-OpenEditProjects/
-projects/
-
-# Editor / OS
-.DS_Store
-*.swp
-.idea/
-.vscode/
-
-# Local env
-.env
-*.log
-.worktrees
-.superpowers
-testrun/
-
-# Generated repository indexes, agent run state, and UI backups
-graphify-out/
-.agents/
-static.bak.*/
-.commandcode_*.py
-.commandcode/
-docs/superpowers/tmp/
-research/diffusion-compiler/.check-*/
-tests/browser/artifacts/
-.venv-*/
+*.pyc
 .runtime/
-.downloads/
-.openedit-runtime.json
-install-report.*

@@ -1,3 +1,0 @@
-# Pinned source and patch hashes must survive Windows checkouts unchanged.
-open_edit/integrations/diffusion/** text eol=lf
-open_edit/integrations/diffusion/browser/fonts/*.woff2 binary

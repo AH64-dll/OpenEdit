@@ -1,0 +1,44 @@
+# Orca Editor for Windows x64 | {{VERSION}} (Rune Native GUI)
+
+**First launch: use a new, disposable project, not the only copy of an existing edit.** This is a Windows native test candidate using the cross-compiled Rune desktop GUI (`OrcaEditor.exe`) paired with the local Python editing engine (`open_edit.desktop` over private stdio pipes). Its package can be checked statically on Linux; installing and running it on Windows is a separate test. It is not a standalone offline EXE. Basic editing, timeline, local export and project guidance do not need an AI account, API key or subscription.
+
+## Setup
+
+1. On an **AMD64/x64 Windows** PC, use 64-bit CPython **3.12** from [python.org](https://www.python.org/downloads/windows/). A Microsoft Store search alias, x86 Python, ARM Python or another minor version is not the target. If the Windows Python launcher is installed, `py -3.12 -c "import platform,sys; print(sys.executable,platform.machine(),sys.maxsize > 2**32)"` should show your actual installation, AMD64 and True.
+2. Verify your download in PowerShell with `Get-FileHash -Algorithm SHA256 -LiteralPath "C:\path\to\Orca-Editor-Rune-Windows-x64.zip"` and compare the result to the separately supplied digest (or `Orca-Editor-Rune-Windows-x64.zip.sha256`). Extract the whole ZIP into a short, local folder you can write to. Do not launch inside the ZIP, from a network share or from a synced folder. Keep all package files together. Use normal user permissions, not Administrator.
+3. Run **Install-Orca.cmd** from the extracted folder. Answer **Y** to approve the dependency downloads. This Rune native version installs separately at `%LOCALAPPDATA%\OrcaEditor\{{INSTALL_DIR}}` and does **not** overwrite earlier Orca installations. Keep the installation folder, projects and media on local NTFS for this first run. Allow the installer to finish its dependency downloads. The first setup needs internet. If a hash, dependency or policy check fails, stop and send the error; do not disable security protections or download a replacement from a mirror.
+4. Run **Start-Orca.cmd** (or launch `OrcaEditor.exe` directly from `%LOCALAPPDATA%\OrcaEditor\{{INSTALL_DIR}}`). **Do not launch `OrcaEditor.exe` from the extracted installer folder** — it looks for `.venv\Scripts\python.exe` beside itself (or `ORCA_PYTHON`) and launches `-I -X utf8 -u -m open_edit.desktop`, which activates the installer-local `.openedit-runtime.json`. No local web server or browser UI is started. If you want to open a project directly from PowerShell, run `Start-Orca.ps1 -Project "C:\path\to\project"`.
+
+**Optional graphics:** The basic install is for CPU-based editing and export. It does not fetch Chromium or the browser graphics workers. To add those later, close Orca and its workers, run **Enable-Graphics.cmd** from the extracted bundle, and confirm the extra downloads. These files are kept with this version.
+
+## Desktop layout
+
+The top bar switches between **Aero**, the layout based on the previous editor, and **Minimal**, a compact layout. Orca remembers this setting. In Aero, open **Guide & review** for proposals and project memory. Minimal has **Agent** and **Guide** tabs. Both use the same timeline. Use **Graphics** for titles, shapes and captions, and **Code** for project JSX. The optional workers support source changes and graphics rendering.
+
+## Your first five-minute check
+
+- Start with a **new project** in `%LOCALAPPDATA%\OrcaEditor\{{PROJECTS_DIR}}` (the installer supplies a **my-edit** starter). Open it in the native Orca window, import two short media clips, select the first, split it once, scrub across the cut, undo, and redo.
+- Under **Guide & review → Skills & project memory** or **Guide**, choose a bundled skill or enter harmless project notes and save. Reopen this project to verify persistence, then create a second project: its guidance should not contain the note. Real secrets never belong in a note or skill.
+- Return to the first project and export a short ordinary CPU video into a **local NTFS** directory. Try a directory name containing a space or non-ASCII characters. Open the result in a player and scrub across the cut with audio. Repeat export and verify the first output is not silently overwritten. This is a test for *your* Windows machine, not a claim that those actions have already passed there.
+- An external agent is optional. The starter files in the installed **agent-config** folder are not automatically registered. If you use one, use an explicitly **review-first** connection and read the proposed operation before approval.
+
+## Existing projects, privacy and rollback
+
+- Keep your old editor installation. Close the editor, its workers and agent processes **before copying** an entire project, including its hidden `.open_edit` folder, database, media and sidecar files. Retain any media linked from outside the project.
+- Test only a **copy** in `%LOCALAPPDATA%\OrcaEditor\{{PROJECTS_DIR}}`, one ordinary directory per project directly below the root. Avoid junctions, symlinks and folders synced across devices. Do not open a legacy project with a root-level `edit_graph.db` as a new project; keep the original and arrange a separate migration. Use only one editor process per project.
+- To roll back, close Orca and its agent processes, launch your previous version, and open the untouched original or pre-upgrade backup. Do not downgrade a database by opening a candidate-modified copy in the old version. To retire this *application*, run **Uninstall-Orca.cmd** and read its confirmation and retained-folder message. Your previous versions, projects and keys are untouched.
+
+## What is included and what was checked
+
+- Application code and bundled editing skills are supplied in `wheels\{{WHEEL_NAME}}`, verified by `wheels\SHA256.txt`. Third-party Python dependencies are installed from `requirements\windows-cp312-x64.lock` with `--require-hashes`.
+- `OrcaEditor.exe` is an unsigned PE32+ x86-64 GUI executable cross-compiled with Rune (pinned commit `{{RUNE_REV}}`), verified against `MANIFEST.sha256`. It invokes the installed Python environment over private stdin/stdout pipes. On a managed device, respect your organization's script and application policies; do not disable SmartScreen or antivirus.
+- Licenses and notices included in this archive:
+  - `LICENSE`: Orca Editor / open-edit (MIT)
+  - `docs\RUNE_LICENSE.txt`: Rune UI framework (MIT)
+  - `docs\RUNE_THIRD_PARTY_NOTICES.md` and `docs\RUNE_WIN32_LICENSE-MIT.txt`: Rune third-party and Win32 binding notices
+  - `docs\DIFFUSION_VENDOR_MPL-2.0.txt`: Vendored Diffusion component (MPL-2.0)
+  - `docs\OPEN_EDIT_SANS_OFL-1.1.txt`: Bundled font (SIL OFL-1.1)
+  - `docs\RUNTIME_LICENSES.md`: Node.js, Shotcut, MLT, and FFmpeg upstream runtime notices
+  - `docs\REMOTION_LICENSE.md`: Optional Remotion licensing terms
+  - `docs\PACKAGING-NOTES.md`: Static build metadata and verification notes
+- Static review of package contents, hashes, wheel records, and PE headers on Linux is **not** a Windows installation or runtime test. Windows launch, GUI rendering, filesystem behavior, codec/driver playback, and exports must be tested on the target Windows PC.

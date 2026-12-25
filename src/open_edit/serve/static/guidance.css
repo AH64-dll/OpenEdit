@@ -1,0 +1,8 @@
+#project-guidance { min-width: 0; margin-block: .4rem; }
+#project-guidance summary { cursor: pointer; }
+#project-guidance fieldset { min-width: 0; border: 0; padding: 0; margin: 0; }
+#project-guidance label:not([hidden]) { display: block; margin-block: .6rem; }
+#project-guidance select, #project-guidance textarea, #project-guidance input[type=file] { display:block; box-sizing:border-box; width:100%; min-width:0; margin-top:.25rem; font:inherit; }
+#project-guidance textarea { resize:vertical; }
+#project-guidance pre { max-height:11rem; overflow:auto; white-space:pre-wrap; overflow-wrap:anywhere; font-size:.8em; }
+#project-guidance [hidden] {display:none !important;}

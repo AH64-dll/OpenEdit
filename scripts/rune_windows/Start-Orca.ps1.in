@@ -1,0 +1,42 @@
+#requires -Version 5.1
+[CmdletBinding()]
+param([string]$Project)
+$ErrorActionPreference = 'Stop'
+# This version uses its pinned browser, never another install's inherited executable.
+[Environment]::SetEnvironmentVariable('OPEN_EDIT_CHROMIUM',$null,'Process')
+Set-StrictMode -Version 2.0
+try {
+    $Version = '{{VERSION}}'
+    $InstallDirName = '{{INSTALL_DIR}}'
+    $Base = Join-Path ([Environment]::GetFolderPath('LocalApplicationData')) 'OrcaEditor'
+    $App = Join-Path $Base $InstallDirName
+    $mark = Join-Path $App 'INSTALL-COMPLETE.json'
+    if (-not (Test-Path -LiteralPath $mark -PathType Leaf)) { throw 'This version is not installed yet. Extract the complete ZIP, then run Install-Orca.cmd.' }
+    $meta = Get-Content -LiteralPath $mark -Raw -Encoding UTF8 | ConvertFrom-Json
+    if ($meta.version -ne $Version -or -not ([IO.Path]::IsPathRooted([string]$meta.projectsRoot)) -or -not (Test-Path -LiteralPath $meta.projectsRoot -PathType Container)) { throw 'The project root or install settings are missing; do not create an empty replacement over existing data. Check that the project folder is available.' }
+    $py = Join-Path $App '.venv\Scripts\python.exe'
+    if (-not (Test-Path -LiteralPath $py -PathType Leaf)) { throw 'The installed Python environment is missing. Keep your projects, retire this installation, then rerun Install-Orca.cmd.' }
+    $exe = Join-Path $App 'OrcaEditor.exe'
+    if (-not (Test-Path -LiteralPath $exe -PathType Leaf)) { throw 'The native OrcaEditor.exe executable is missing. Keep your projects, retire this installation, then rerun Install-Orca.cmd.' }
+    & (Join-Path $App 'Env-Tools.ps1') -InstallRoot $App
+    $env:ORCA_PYTHON = $py
+    $env:OPEN_EDIT_PROJECTS_ROOT = [string]$meta.projectsRoot
+    $env:OPEN_EDIT_SKILLS_DIR = Join-Path $App '.venv\Lib\site-packages\open_edit\harness_skills'
+    $env:PLAYWRIGHT_BROWSERS_PATH = Join-Path $App 'browsers'
+    $env:OPEN_EDIT_REVIEW_ONLY = '1'
+    $env:PYTHONUTF8 = '1'
+    if ($Project) {
+        if (-not ([IO.Path]::IsPathRooted($Project))) { throw 'Project path must be an absolute path.' }
+        $ProjectPath = [IO.Path]::GetFullPath($Project)
+        if (-not (Test-Path -LiteralPath $ProjectPath -PathType Container)) { throw "Project folder not found: $ProjectPath" }
+        $env:ORCA_PROJECT = $ProjectPath
+    }
+    Set-Location -LiteralPath $App
+    Write-Host "Orca Editor $Version (Rune native GUI)"
+    Write-Host "Projects: $($meta.projectsRoot)"
+    Write-Host 'Starting OrcaEditor.exe natively (local stdio engine; no web server).'
+    Start-Process -FilePath $exe -WorkingDirectory $App | Out-Null
+} catch {
+    [Console]::Error.WriteLine("Orca could not start: $($_.Exception.Message)")
+    exit 1
+}

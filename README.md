@@ -1,113 +1,42 @@
-# OpenEdit
+# Orca Editor for Rune
 
-An AI-native video editor: **select the moment, describe the edit, review the result**.
-The application owns frame timing, media processing, previews and exports. Your
-agent owns the creative decisions.
+Launch **Orca Editor** from the Linux application menu or run `./Start-Orca-Rune`. To reopen a project directly, use `./Start-Orca-Rune --project "/absolute/path/to/project"`.
 
-The editor centers on the preview, timeline, AI instructions, media and export.
-Edits are reversible and survive reopening. Agents inspect bounded timestamped
-frames and transcript ranges instead of repeatedly reading entire videos.
+The desktop window, controls, timeline and video player use Rune. The editing engine runs locally through private standard input and output. Launching the desktop app opens no web server, browser tab or webview. The original Windows web installer in the source folder is preserved separately. Use the Rune packages in `dist/` for this version.
 
-## Download and install
+## First edit
 
-Get the Windows x64 or Linux x64 ZIP and its SHA-256 file from
-[GitHub Releases](https://github.com/AH64-dll/OpenEdit/releases).
-New builds are also available from the
-[Release packages workflow](https://github.com/AH64-dll/OpenEdit/actions/workflows/release.yml).
-Extract the archive, then run:
+1. Choose **+ New** and name a project folder, or use the project selector to open an existing folder containing `.open_edit/edit_graph.db`. Back up older projects before opening a copy. Keep the hidden project metadata and source files together.
+2. **Import media** or drop files in an open project. Click an item in the library to append it. Click inside a timeline clip to select it and set the playhead. Press **S** to split. Changes are saved with project history.
+3. Press **Space** to build a preview and play it. After a change, the first play renders the updated timeline. Use the arrow keys to step one frame. **Ctrl+Z** undoes, **Ctrl+Y** redoes, and **Delete** removes a selected clip. **Ctrl+N**, **Ctrl+O** and **Ctrl+I** create, open and import.
+4. Open **Graphics** to add captions, text and shapes. **Code** opens project JSX. Apply source edits before switching projects. Text and shapes share the graphics document's time range. Captions start at the playhead.
+5. **Export** creates a verified MP4 from a snapshot. Use **Show export** to locate the file. The native presets use CPU H.264. Duplicate filenames are preserved by choosing a new output name.
 
-**Windows 10/11 x64 — PowerShell**
+**Aero** is the default, based on the earlier editor's glass title bar, library, monitor and editing drawer. **Minimal** uses a compact dark layout with an inspector. The top bar changes themes without closing the project. The choice is saved for the next launch. The native version uses on-demand previews and a smaller set of graphics and export controls than the earlier editor. It does not include the full graphical keyframe editor or built-in provider chat.
 
-```powershell
-powershell -NoProfile -ExecutionPolicy Bypass -File .\install.ps1
+## Work with an agent
+
+Open **Guide & review** in Aero or **Agent** in Minimal. Copy the Codex TOML, OpenCode JSON or generic MCP JSON into your agent host's configuration. Restart the connection when changing projects. Each configuration is tied to one project and the local Python environment. Keep it private.
+
+**Mark for AI** saves a timestamped instruction. In Aero, **Skills & project memory** opens persistent project guidance. Minimal has a **Guide** tab. The agent can read the brief, notes, media samples and history, then propose a labeled change. Review the operations and approve or reject them in Orca. A stale proposal needs a new review against the current revision. This connection cannot run scripts, render or apply edits on its own. Only connect hosts you trust with the project media and notes.
+
+## Linux x86-64 setup
+
+The prepared local checkout is ready to launch. For a fresh extraction, install `uv`, FFmpeg with libx264, FFprobe, MLT 7 with `melt`, and GStreamer with H.264/AAC playback support. Use a graphical session with a working file chooser. The prebuilt executable requires glibc 2.43 or newer. From the extracted folder, run:
+
+```sh
+./scripts/build-linux.sh --prebuilt --menu
+./Start-Orca-Rune
 ```
 
-**Linux x64 — Ubuntu 24.04 recommended**
+To build from source on a different Linux system, install Rust via rustup and a native linker, then omit `--prebuilt`. Cargo uses the pinned toolchain and Rune commit. The bootstrap installs the locked Python 3.12 environment. Initial setup needs network access. Keep the installation folder in place or rerun setup after moving it. The optional `--menu` flag writes a per-user desktop entry.
 
-```bash
-bash ./install.sh
-```
+Add `--graphics` to setup with Node.js and npm available to enable JSX edits, graphics layers and the optional headless Chromium renderer. The editor window remains native. These worker dependencies live in `.runtime/` and are not bundled in the archives.
 
-The installer creates a private Python environment, verifies pinned Node and
-FFmpeg/MLT runtime downloads, installs the editable graphics worker and Chromium,
-and tests actual MCP editing, a transition, an animated overlay, preview, export
-and reopening. It reports success only after that workflow passes. Git is not
-required for a downloaded release. Python 3.12 is recommended; Windows setup can
-install it through winget. Linux may request administrator access for browser
-system libraries.
+## Windows x64
 
-Start the editor with `OpenEdit.cmd` (Windows) or `OpenEdit.sh` (Linux) in the
-installation folder. Projects live separately under `~/OpenEditProjects`.
-See [INSTALL.md](INSTALL.md) for requirements, existing runtimes, source installs,
-updates and uninstalling.
+Extract the entire **Orca-Editor-Rune-Windows-x64.zip** and follow its own **START-HERE.md**. Install CPython 3.12 x64, then run **Install-Orca.cmd** and **Start-Orca.cmd** from that extraction. The executable requires the installed engine environment and media tools. This is an unsigned cross-compiled Windows build with static package verification. Installation, playback and export still need testing on Windows.
 
-## Connect your agent
+## Development checks
 
-The installer writes **mcp.json**, **opencode.json** and **codex.toml** for its
-starter project. Merge the relevant entry into your agent host's configuration;
-it does not overwrite existing agent settings.
-
-For a different project, use the installed CLI:
-
-```bash
-open_edit init /absolute/path/to/your-project
-open_edit mcp-config --project /absolute/path/to/your-project
-open_edit mcp-config --project /absolute/path/to/your-project --format opencode
-open_edit mcp-config --project /absolute/path/to/your-project --format codex
-```
-
-Run the commands with the installation's `.venv/bin/open_edit` on Linux or
-`.venv\Scripts\open_edit.exe` on Windows if the virtual environment is not active.
-The generated command uses that environment's Python and pins the project.
-External agents need **no model key inside OpenEdit**. Your agent host handles its
-own provider authentication. Once connected, ask it to edit the selected moment;
-OpenEdit's MCP startup guidance and on-demand help describe the interfaces.
-
-[Agent connection guide](docs/agent-configure.md) · [MCP reference](docs/MCP.md)
-
-| Interface | Purpose |
-|---|---|
-| `query_project` | Inspect timeline/media/context; retrieve parameter help |
-| `edit_project` | Apply project, clip, graphics and audio changes |
-| `run_script` | Compose Python IR edits with timeout and atomic validation |
-| `trigger_render` | Generate previews or final output |
-| `get_render_job` | Inspect durable job progress and results |
-| `cancel_render_job` | Stop queued or running work |
-
-## Editing and rendering
-
-Use **Edit** to select clips, scrub or mark a region for AI. Use **Graphics** for
-editable text, shapes and animations. Source editing and advanced controls are
-secondary. Preview work prioritizes the playhead and reuses unchanged ranges.
-Final exports capture an immutable source revision, preserve audio/video timing,
-verify output and leave existing exported files intact. Completed graphics are
-reused across exports.
-
-`open_edit doctor` reports installed capabilities. A CPU renderer is always
-available in the provisioned runtime; compatible hardware encoders can be selected
-when installed. GPU throughput and every driver combination are not guaranteed.
-
-Built-in chat is optional: install with `--with-agent` / `-WithAgent`, then start
-`open_edit serve --with-agent`. OpenCode CLI editing connects through the project's
-MCP server and streams actual tool results. Local transcription is optional
-(`--whisper` / `-Whisper`) and may download model data. Advanced HTML and legacy
-Remotion packages are installed only on request with `open_edit setup html` or
-`open_edit setup legacy-remotion`.
-
-## Example and verification
-
-The [ten-second explainer](examples/openedit-explainer/README.md) includes original
-source, audio, preview and a script that creates its editable project through MCP.
-[Architecture decisions and measurements](docs/CORE_REFACTOR.md) and the
-[recorded authoring workflow](docs/OPENEDIT_EXPLAINER_WORKFLOW.md) distinguish actual
-results from unverified model behavior.
-
-[Release procedure](docs/RELEASING.md) · [Contributing](CONTRIBUTING.md)
-
-## License
-
-OpenEdit code is MIT. Vendored Diffusion source is MPL-2.0; its bundled font is
-OFL-1.1. Notices and source accompany the wheel. Independently downloaded Node
-and Shotcut runtimes retain their upstream licenses and source references;
-see [third-party runtime notes](docs/RUNTIME_LICENSES.md).
-Legacy Remotion use has separate [licensing terms](docs/REMOTION_LICENSE.md).
+Run `.venv/bin/python -m pytest -q` and `(cd native && cargo test --locked)`. The tests cover real MCP review, revision conflicts, native theme switching, preview, export and selected rendering edge cases. Run `python3 scripts/package_rune_linux.py` after a release build to create the Linux archive. For Windows, build `orca-editor.exe` from `native/` with `cargo build --locked --release --target x86_64-pc-windows-gnu`, then run `python3 scripts/package_rune_windows.py` from the checkout root.

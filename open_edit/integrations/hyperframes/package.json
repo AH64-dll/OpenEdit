@@ -1,9 +1,0 @@
-{
-  "name": "open-edit-graphics",
-  "version": "1.4.0",
-  "private": true,
-  "description": "Optional advanced HTML graphics; ordinary editing and Diffusion use their own dependencies",
-  "dependencies": {
-    "hyperframes": "0.7.65"
-  }
-}

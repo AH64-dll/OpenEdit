@@ -1,0 +1,408 @@
+--- a/install.ps1
++++ b/install.ps1
+@@ -22,7 +22,7 @@
+     -not (Test-Path -LiteralPath (Join-Path $Source 'wheels') -PathType Container)) {
+     throw 'Extract the complete archive or use an explicit source checkout; a standalone installer cannot identify the intended version.'
+ }
+-foreach ($required in @('scripts\bootstrap_runtime.py','scripts\runtime-downloads.json','scripts\verify_install.py','requirements\release-constraints.txt')) {
++foreach ($required in @('scripts\bootstrap_runtime.py','scripts\runtime-downloads.json','scripts\verify_install.py','scripts\prepare_starter.py','requirements\release-constraints.txt')) {
+     if (-not (Test-Path -LiteralPath (Join-Path $Source $required) -PathType Leaf)) { throw "Incomplete installation archive: missing $required" }
+ }
+ if (Test-Path -LiteralPath (Join-Path $Source 'wheels') -PathType Container) {
+@@ -75,20 +75,16 @@
+ $Launcher = '@echo off' + "`r`n" + '"%~dp0.venv\Scripts\python.exe" -I -m open_edit.cli serve %*' + "`r`n"
+ [IO.File]::WriteAllText((Join-Path $InstallDir 'OpenEdit.cmd'),$Launcher)
+ [IO.File]::WriteAllText((Join-Path $InstallDir 'OrcaEditor.cmd'),$Launcher)
+-$Project = Join-Path $env:USERPROFILE 'OpenEditProjects\my-edit'
+-if ($env:OPEN_EDIT_STARTER_PROJECT) { $Project = $env:OPEN_EDIT_STARTER_PROJECT }
++$ProjectsRoot = if ($env:OPEN_EDIT_PROJECTS_ROOT) { $env:OPEN_EDIT_PROJECTS_ROOT } else { Join-Path $env:USERPROFILE 'OpenEditProjects' }
+ if (-not $NoProject) {
+-    New-Item -ItemType Directory -Force -Path $Project | Out-Null
+-    if (-not (Test-Path (Join-Path $Project '.open_edit\edit_graph.db'))) { Run-Checked $Py @('-I','-m','open_edit.cli','init',$Project) }
+-    foreach ($format in @('mcp','opencode','codex')) {
+-        $name = if ($format -eq 'codex') { 'codex.toml' } elseif ($format -eq 'mcp') { 'mcp.json' } else { 'opencode.json' }
+-        Run-Checked $Py @('-I','-m','open_edit.cli','mcp-config','--project',$Project,'--format',$format,'--output',(Join-Path $InstallDir $name))
+-    }
++    $StarterArgs = @('-I','-X','utf8',(Join-Path $Source 'scripts\prepare_starter.py'),'--root',$ProjectsRoot,'--config-dir',(Join-Path $InstallDir 'agent-config'))
++    if ($env:OPEN_EDIT_STARTER_PROJECT) { $StarterArgs += @('--project',$env:OPEN_EDIT_STARTER_PROJECT) }
++    Run-Checked $Py $StarterArgs
+ }
+ Write-Host "Verified Orca Editor installation: $InstallDir"
+ Write-Host "Start: $(Join-Path $InstallDir 'OrcaEditor.cmd')"
+ if (-not $NoProject) {
+-    Write-Host "Agent settings: $(Join-Path $InstallDir 'mcp.json'), opencode.json or codex.toml"
++    Write-Host "Optional review-first agent settings: $(Join-Path $InstallDir 'agent-config'); no host was changed."
+ } else {
+-    Write-Host 'Create a project, then run open_edit mcp-config --project PATH for agent settings.'
++    Write-Host 'Create a project, then run open_edit mcp-config --project PATH --review-first for optional agent settings.'
+ }
+--- /dev/null
++++ b/scripts/prepare_starter.py
+@@ -0,0 +1,106 @@
++"""Create a version-local starter and optional agent snippets; never register a host."""
++from __future__ import annotations
++
++import argparse
++import os
++from pathlib import Path
++import stat
++import sys
++
++from open_edit.mcp.config import host_config
++
++
++def ordinary(path: Path) -> None:
++    """Refuse symlinks, junctions and reparse entries; do not resolve through them."""
++    for part in (*reversed(path.parents), path):
++        try:
++            info = part.lstat()
++        except FileNotFoundError:
++            return
++        if stat.S_ISLNK(info.st_mode) or (
++            getattr(info, "st_file_attributes", 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT
++        ):
++            raise ValueError(f"Use a regular local directory, not a link or reparse point: {part}")
++
++
++def abs_path(raw: str | Path) -> Path:
++    path = Path(raw).expanduser()
++    if not path.is_absolute() or ".." in path.parts:
++        raise ValueError(f"An absolute local path without parent traversal is required: {raw}")
++    if os.name == "nt" and path.drive.startswith(chr(92) * 2):
++        raise ValueError(f"Select a local drive, not a network or device path: {path}")
++    ordinary(path)
++    return path
++
++
++def inspect_project(folder: Path) -> None:
++    if os.path.lexists(folder / "edit_graph.db"):
++        raise ValueError(f"Legacy or ambiguous project at {folder}; back up first. No migration was attempted.")
++    data = folder / ".open_edit"
++    graph = data / "edit_graph.db"
++    # Existing content is never scanned/ingested and an incomplete project is never reinitialized.
++    for p in (folder, data, graph, data/"assets", data/"inbox", data/"renders",
++              data/"render_jobs.db", data/"render_snapshots.db", folder/"assets", folder/"notes.db"):
++        ordinary(p)
++    if not folder.is_dir() or not data.is_dir() or not graph.is_file():
++        raise ValueError(f"Existing directory is not a complete canonical project: {folder}. No files were changed in it.")
++    with graph.open("rb") as stream:
++        if stream.read(16) != b"SQLite format 3\x00":
++            raise ValueError(f"Project has no recognizable SQLite graph: {folder}. Recover a backup first.")
++
++
++def prepare(root: Path, folder: Path, config_dir: Path) -> None:
++    if folder.parent != root or folder == root:
++        raise ValueError("The starter must be an immediate child of the selected projects root.")
++    if config_dir.is_relative_to(root) or root.is_relative_to(config_dir):
++        raise ValueError("Keep the agent-config directory separate from the projects tree.")
++    if root == root.parent:
++        raise ValueError("Select a dedicated project directory rather than a drive root.")
++    root.mkdir(parents=True, exist_ok=True)
++    os.environ["OPEN_EDIT_PROJECTS_ROOT"] = str(root)
++    if not os.path.lexists(folder):
++        # Reserve this exact directory without exist_ok: never initialize over user content.
++        folder.mkdir()
++        from open_edit.cli import cmd_init
++        if cmd_init(argparse.Namespace(folder=str(folder))) != 0:
++            raise ValueError(f"Could not initialize new starter: {folder}. A partial directory may remain.")
++    inspect_project(folder)
++
++    # No global host files, account credentials, direct editing, or auto-registration.
++    config_dir.mkdir(parents=True, exist_ok=True)
++    outputs = {}
++    for name, kind in (("mcp.json", "mcp"), ("opencode.json", "opencode"), ("codex.toml", "codex")):
++        path = config_dir / name
++        ordinary(path)
++        content = host_config(folder, kind, review_first=True, bundled_skills=True).encode("utf-8")
++        outputs[path] = content
++        if os.path.lexists(path):
++            if not path.is_file() or path.read_bytes() != content:
++                raise ValueError(f"Existing agent config was not overwritten: {path}. Move it aside to regenerate.")
++    for path, content in outputs.items():
++        if not os.path.lexists(path):
++            with path.open("xb") as stream:
++                stream.write(content)
++    print(f"Starter: {folder}")
++    print(f"Optional review-first agent snippets (not registered): {config_dir}")
++
++
++def main() -> int:
++    parser = argparse.ArgumentParser(description=__doc__)
++    parser.add_argument("--root", required=True)
++    parser.add_argument("--project", help="direct child of the selected root; defaults to my-edit")
++    parser.add_argument("--config-dir", required=True)
++    args = parser.parse_args()
++    try:
++        root, config_dir = abs_path(args.root), abs_path(args.config_dir)
++        raw = Path(args.project) if args.project else Path("my-edit")
++        folder = abs_path(raw if raw.is_absolute() else root / raw)
++        prepare(root, folder, config_dir)
++    except (OSError, ValueError, RuntimeError) as exc:
++        print(f"Starter setup stopped: {exc}", file=sys.stderr)
++        return 1
++    return 0
++
++
++if __name__ == "__main__":
++    raise SystemExit(main())
+--- a/scripts/package_release.py
++++ b/scripts/package_release.py
+@@ -32,11 +32,11 @@
+         shutil.copy2(wheel, stage / 'wheels' / wheel.name)
+         for file in ('install.sh', 'install.ps1', 'LICENSE', 'INSTALL.md'):
+             shutil.copy2(ROOT / file, stage / file)
+-        # Only these four files are dependencies of either installer. A local
++        # Keep an explicit allowlist of installer dependencies. A local
+         # report, editor temp file or private config must not enter a release
+         # merely because it was saved next to a script or a constraints file.
+         for relative in ('scripts/bootstrap_runtime.py', 'scripts/runtime-downloads.json',
+-                         'scripts/verify_install.py', 'requirements/release-constraints.txt'):
++                         'scripts/verify_install.py', 'scripts/prepare_starter.py', 'requirements/release-constraints.txt'):
+             target = stage / relative
+             target.parent.mkdir(exist_ok=True)
+             shutil.copy2(ROOT / relative, target)
+--- a/scripts/bootstrap_runtime.py
++++ b/scripts/bootstrap_runtime.py
+@@ -108,7 +108,8 @@
+         media = install_archive(media_spec, prefix / '.runtime/media', cache, ('ffmpeg', 'ffprobe', 'melt'))
+         paths = [str(node), str(media)]
+         if os.name == 'nt':
+-            env = {'MLT_REPOSITORY': str(prefix / '.runtime/media' / media_spec['repository']),
++            env = {'PLAYWRIGHT_BROWSERS_PATH': str(prefix / 'browsers'),
++                   'MLT_REPOSITORY': str(prefix / '.runtime/media' / media_spec['repository']),
+                    'MLT_DATA': str(media / 'share/mlt'),
+                    'MLT_PROFILES_PATH': str(media / 'share/mlt/profiles'),
+                    'QT_PLUGIN_PATH': str(prefix / '.runtime/media' / media_spec['qt_plugins'])}
+--- a/open_edit/cli.py
++++ b/open_edit/cli.py
+@@ -53,6 +53,17 @@
+         return 1
+ 
+     project_dir = folder / PROJECT_SUBDIR
++    # Never hide an older edit graph behind a second, apparently empty project.
++    # lexists also catches an incomplete/dangling old marker.
++    if os.path.lexists(folder / "edit_graph.db"):
++        print("error: a legacy edit_graph.db exists at the project root. "
++              "No changes made. Back up the complete project and migrate a copy explicitly.",
++              file=sys.stderr)
++        return 1
++    if project_dir.exists() and not (project_dir / "edit_graph.db").is_file():
++        print("error: existing .open_edit directory has no complete edit_graph.db. "
++              "No changes made; recover or move the folder before initializing.", file=sys.stderr)
++        return 1
+     project_dir.mkdir(exist_ok=True)
+     assets_dir = project_dir / "assets"
+     db_path = project_dir / "edit_graph.db"
+--- a/open_edit/integrations/readiness.py
++++ b/open_edit/integrations/readiness.py
+@@ -29,17 +29,46 @@
+         return ''
+ 
+ 
++@lru_cache(maxsize=8)
++def _windows_playwright_chromium(node: str, package: str, registry_mtime: int, cache: str, cwd: str) -> str:
++    # Ask the installed package for the same executablePath used by render.cjs.
++    # This is a local path lookup, not a browser launch or an install.
++    try:
++        result = subprocess.run(
++            [node, '-e', "process.stdout.write(require(process.argv[1]).chromium.executablePath())", package],
++            stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, encoding='utf-8', timeout=5, cwd=cwd,
++        )
++        return result.stdout.strip() if result.returncode == 0 else ''
++    except (OSError, UnicodeError, subprocess.SubprocessError):
++        return ''
++
++
+ def chromium_available() -> bool:
+     override = os.environ.get('OPEN_EDIT_CHROMIUM')
+     if override:
+-        return Path(override).is_file()
++        path = Path(override)
++        if os.name == 'nt' and (not path.is_absolute() or path.suffix.lower() != '.exe'):
++            return False
++        return path.is_file()
++    if os.name == 'nt':
++        from open_edit.integrations.diffusion.graphics import browser_directory
++
++        package = browser_directory() / 'node_modules/playwright-core'
++        node = shutil.which('node')
++        if not node:
++            return False
++        try:
++            stamp = (package / 'browsers.json').stat().st_mtime_ns
++            local = _windows_playwright_chromium(node, str(package), stamp,
++                os.environ.get('PLAYWRIGHT_BROWSERS_PATH', ''), os.getcwd())
++            return bool(local) and Path(local).is_absolute() and Path(local).is_file()
++        except OSError:
++            return False
+     root = os.environ.get('PLAYWRIGHT_BROWSERS_PATH')
+     if root:
+         cache = Path(root)
+     elif sys.platform == 'darwin':
+         cache = Path.home() / 'Library/Caches/ms-playwright'
+-    elif os.name == 'nt':
+-        cache = Path(os.environ.get('LOCALAPPDATA', str(Path.home() / 'AppData/Local'))) / 'ms-playwright'
+     else:
+         cache = Path(os.environ.get('XDG_CACHE_HOME', str(Path.home() / '.cache'))) / 'ms-playwright'
+     return any(p.is_file() for name in ('chrome', 'chrome.exe', 'chrome-headless-shell', 'Chromium')
+--- a/open_edit/integrations/setup.py
++++ b/open_edit/integrations/setup.py
+@@ -1,6 +1,7 @@
+ """Explicit installation of independent optional editing capabilities."""
+ from __future__ import annotations
+ 
++import os
+ import shutil
+ import subprocess
+ import sys
+@@ -14,7 +15,15 @@
+             from open_edit.integrations.readiness import chromium_available
+ 
+             command += ['--graphics']
+-            if not chromium_available():
++            if os.name == 'nt':
++                # npm ci below may replace a previously installed Playwright.
++                # Its installer is idempotent and selects the exact revision.
++                if os.environ.get('OPEN_EDIT_CHROMIUM'):
++                    if not chromium_available():
++                        raise ValueError('OPEN_EDIT_CHROMIUM must name an existing, absolute .exe file.')
++                else:
++                    command += ['--chromium']
++            elif not chromium_available():
+                 command += ['--chromium']
+         subprocess.run(command, check=True, timeout=600)
+         return
+--- a/open_edit/mcp/config.py
++++ b/open_edit/mcp/config.py
+@@ -9,20 +9,35 @@
+ from .context import resolve_project_path
+ 
+ 
+-def host_config(project: str | Path, format_: str = 'mcp', *, review_first: bool = False) -> str:
++def host_config(project: str | Path, format_: str = 'mcp', *, review_first: bool = False, bundled_skills: bool = False) -> str:
+     root = resolve_project_path(Path(project).expanduser().resolve())
+     # Resolve directories, but retain the venv interpreter symlink itself.
+     command = os.path.abspath(sys.executable)
+     args = ['-I', '-X', 'utf8', '-m', 'open_edit.mcp.server', '--project', str(root)]
+     if review_first:
+         args.append('--review-first')
++    environment = {}
++    if bundled_skills:
++        skill_dir = Path(__file__).resolve().parents[1] / "harness_skills"
++        if not (skill_dir / "open-edit-mcp.md").is_file():
++            raise ValueError("The installed package is missing its bundled editing skills.")
++        environment["OPEN_EDIT_SKILLS_DIR"] = str(skill_dir)
+     if format_ == 'codex':
+-        return ('[mcp_servers.openedit]\ncommand = ' + json.dumps(command)
+-                + '\nargs = ' + json.dumps(args) + '\n')
++        # TOML takes Unicode scalar values; JSON's ASCII-mode surrogate pairs
++        # are not valid TOML escapes for non-BMP Windows or project paths.
++        toml_env = ('env = { OPEN_EDIT_SKILLS_DIR = '
++                    + json.dumps(environment["OPEN_EDIT_SKILLS_DIR"], ensure_ascii=False)
++                    + ' }\n') if environment else ''
++        return ('[mcp_servers.openedit]\ncommand = ' + json.dumps(command, ensure_ascii=False)
++                + '\nargs = ' + json.dumps(args, ensure_ascii=False) + '\n' + toml_env)
+     if format_ == 'opencode':
+         value = {'mcp': {'openedit': {'type': 'local', 'command': [command, *args], 'enabled': True}}}
++        if environment:
++            value['mcp']['openedit']['environment'] = environment
+     elif format_ == 'mcp':
+         value = {'mcpServers': {'openedit': {'command': command, 'args': args}}}
++        if environment:
++            value['mcpServers']['openedit']['env'] = environment
+     else:
+         raise ValueError(f'Unknown MCP configuration format: {format_}')
+     return json.dumps(value, indent=2) + '\n'
+--- a/open_edit/kernel/export_service.py
++++ b/open_edit/kernel/export_service.py
+@@ -504,7 +504,12 @@
+         for index in range(10000):
+             final = folder / f"{stem}{f' ({index + 1})' if index else ''}.{settings.container}"
+             try:
+-                os.link(temporary, final)
++                if os.name == "nt":
++                    # Same directory/volume. Windows rename, unlike replace,
++                    # refuses an existing target and does not require hardlinks.
++                    temporary.rename(final)
++                else:
++                    os.link(temporary, final)
+                 return final, report
+             except FileExistsError:
+                 continue
+--- a/open_edit/render/orchestrator.py
++++ b/open_edit/render/orchestrator.py
+@@ -372,7 +372,7 @@
+     import tempfile
+     with tempfile.TemporaryDirectory() as td:
+         mlt = Path(td) / "probe.mlt"
+-        mlt.write_text(probe_mlt)
++        mlt.write_text(probe_mlt, encoding="utf-8")
+ 
+         def _run_cuda(enabled: bool) -> tuple[int, float]:
+             args = (
+@@ -864,7 +864,7 @@
+             asset_paths=plan.asset_paths,
+             hwaccel=hwaccel_on,
+         )
+-        xml_path.write_text(xml)
++        xml_path.write_text(xml, encoding="utf-8")
+     except Exception as exc:
+         recorder.record(
+             "emit_mlt",
+@@ -1217,7 +1217,7 @@
+         xml_cpu = emit_timeline(
+             plan.melt_timeline, config, asset_paths=plan.asset_paths, hwaccel=False,
+         )
+-        xml_path.write_text(xml_cpu)
++        xml_path.write_text(xml_cpu, encoding="utf-8")
+         try:
+             result = _run_render_pipe()
+         except PipeRunError as exc:
+--- a/open_edit/render/color_grade.py
++++ b/open_edit/render/color_grade.py
+@@ -69,19 +69,20 @@
+     """
+     fps = max(0.5, min(n_samples / max(duration, 0.1), 10.0))
+ 
+-    with tempfile.NamedTemporaryFile(mode="w+", suffix=".txt", delete=False) as f:
+-        metadata_path = f.name
+-
+-    try:
++    # A Windows drive prefix, backslash or apostrophe is syntax in a
++    # filtergraph, even when FFmpeg receives the arguments as a list. Use a
++    # constant relative filter filename and put the absolute source in argv.
++    with tempfile.TemporaryDirectory(prefix="openedit-grade-") as scratch:
++        metadata_path = Path(scratch) / "stats.txt"
+         cmd = [
+             "ffmpeg", "-y", "-hide_banner", "-nostats",
+             "-ss", f"{start:.3f}",
+-            "-i", str(video),
++            "-i", str(Path(video).resolve()),
+             "-t", f"{duration:.3f}",
+-            "-vf", f"fps={fps:.2f},signalstats,metadata=print:file={metadata_path}",
++            "-vf", f"fps={fps:.2f},signalstats,metadata=print:file=stats.txt",
+             "-f", "null", "-",
+         ]
+-        subprocess.run(cmd, check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
++        subprocess.run(cmd, check=True, cwd=scratch, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+ 
+         y_avgs: list[float] = []
+         y_mins: list[float] = []
+@@ -95,7 +96,7 @@
+             except (ValueError, IndexError):
+                 return None
+ 
+-        with open(metadata_path) as f:
++        with metadata_path.open(encoding="utf-8") as f:
+             for line in f:
+                 line = line.strip()
+                 if "lavfi.signalstats.YBITDEPTH" in line:
+@@ -138,8 +139,6 @@
+             "y_std": y_range / 4.0,
+             "sat_mean": sat_mean,
+         }
+-    finally:
+-        Path(metadata_path).unlink(missing_ok=True)
+ 
+ 
+ def _probe_duration(video: Path) -> float:

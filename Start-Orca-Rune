@@ -1,0 +1,28 @@
+#!/usr/bin/env bash
+set -eu
+root="$(cd -- "$(dirname -- "$(readlink -f -- "$0")")" && pwd)"
+export ORCA_PYTHON="$root/.venv/bin/python"
+export PATH="$HOME/.local/bin:$PATH"
+if [[ -r "$root/.runtime/node-path" ]]; then
+    export PATH="$(cat "$root/.runtime/node-path"):$PATH"
+fi
+if [[ -d "$root/.runtime/worker" ]]; then
+    export OPEN_EDIT_DIFFUSION_WORKER_DIR="$root/.runtime/worker"
+    export OPEN_EDIT_DIFFUSION_BROWSER_DIR="$root/.runtime/browser"
+fi
+if [[ -d "$root/.runtime/browsers" ]]; then
+    export PLAYWRIGHT_BROWSERS_PATH="$root/.runtime/browsers"
+    for shell in "$PLAYWRIGHT_BROWSERS_PATH"/chromium_headless_shell-*/chrome-headless-shell-linux64/chrome-headless-shell; do
+        if [[ -x "$shell" ]]; then export OPEN_EDIT_CHROMIUM="$shell"; fi
+    done
+fi
+if [[ "${1:-}" == --project ]]; then
+    export ORCA_PROJECT="${2:?Specify an Orca project folder}"
+    shift 2
+fi
+program="$root/native/target/release/orca-editor"
+if [[ ! -x "$ORCA_PYTHON" || ! -x "$program" ]]; then
+    echo "Run ./scripts/build-linux.sh to prepare the local Rune installation." >&2
+    exit 1
+fi
+exec "$program" "$@"

@@ -16,10 +16,24 @@ import zipfile
 from pathlib import Path
 
 
-def install_archive(spec: dict, folder: Path, cache: Path) -> Path:
+def _bundled_command(bin_dir: Path, name: str) -> str | None:
+    # An absolute, extensionless Windows path isn't expanded consistently
+    # across supported Python versions. Distinguish npm.cmd from the POSIX
+    # shell script also present in the Windows Node archive.
+    filename = name + ('.cmd' if name == 'npm' else '.exe') if os.name == 'nt' else name
+    path = bin_dir / filename
+    return str(path) if path.is_file() and os.access(path, os.X_OK) else None
+
+
+def _has_commands(bin_dir: Path, commands: tuple[str, ...]) -> bool:
+    return all(_bundled_command(bin_dir, name) for name in commands)
+
+
+def install_archive(spec: dict, folder: Path, cache: Path, commands: tuple[str, ...]) -> Path:
     destination = folder / spec['directory']
     marker = destination / '.openedit-download.sha256'
-    if marker.is_file() and marker.read_text().strip() == spec['sha256']:
+    if (marker.is_file() and marker.read_text().strip() == spec['sha256']
+            and _has_commands(folder / spec['bin'], commands)):
         return folder / spec['bin']
     print(f"Runtime: preparing {spec['url'].rsplit('/', 1)[-1]}", flush=True)
     cache.mkdir(parents=True, exist_ok=True)
@@ -28,9 +42,11 @@ def install_archive(spec: dict, folder: Path, cache: Path) -> Path:
         with path.open('rb') as handle:
             return hashlib.file_digest(handle, 'sha256').hexdigest()
     if not archive.is_file() or digest(archive) != spec['sha256']:
-        temporary = archive.with_suffix(archive.suffix + '.tmp')
+        # Separate per-download staging even if two installations share a cache.
+        fd, name = tempfile.mkstemp(dir=cache, prefix=archive.name + '.', suffix='.tmp')
+        temporary = Path(name)
         try:
-            with urllib.request.urlopen(spec['url'], timeout=120) as response, temporary.open('wb') as out:
+            with os.fdopen(fd, 'wb') as out, urllib.request.urlopen(spec['url'], timeout=120) as response:
                 shutil.copyfileobj(response, out)
             if digest(temporary) != spec['sha256']:
                 raise RuntimeError(f"Checksum mismatch: {archive.name}")
@@ -47,12 +63,29 @@ def install_archive(spec: dict, folder: Path, cache: Path) -> Path:
             with tarfile.open(archive) as package:
                 package.extractall(scratch, filter='data')
         extracted = Path(scratch) / spec['directory']
-        if not extracted.is_dir():
-            raise RuntimeError(f"Unexpected layout in {archive.name}")
+        if not extracted.is_dir() or not _has_commands(Path(scratch) / spec['bin'], commands):
+            raise RuntimeError(f"Missing runtime executables in {archive.name}")
+        (extracted / marker.name).write_text(spec['sha256'] + '\n')
+        # Switch only after validating the extracted replacement. Keep the
+        # previous installation recoverable if the rename fails (e.g. Windows
+        # has a tool open). Both staging and backup reside on this filesystem.
+        backup = None
         if destination.exists():
-            shutil.rmtree(destination)
-        shutil.move(str(extracted), destination)
-    marker.write_text(spec['sha256'] + '\n')
+            backup = Path(tempfile.mkdtemp(prefix='.previous-', dir=folder)) / destination.name
+            try:
+                destination.rename(backup)
+            except OSError:
+                backup.parent.rmdir()
+                raise
+        try:
+            extracted.rename(destination)
+        except OSError:
+            if backup is not None:
+                backup.rename(destination)
+                backup.parent.rmdir()
+            raise
+        if backup is not None:
+            shutil.rmtree(backup.parent)
     return folder / spec['bin']
 
 
@@ -70,12 +103,13 @@ def main() -> None:
     paths, env = [], {}
     if not args.system_runtime:
         cache = Path(os.environ.get('OPEN_EDIT_DOWNLOAD_CACHE', str(prefix / '.downloads')))
-        node = install_archive(manifest['node'][target], prefix / '.runtime/node', cache)
+        node = install_archive(manifest['node'][target], prefix / '.runtime/node', cache, ('node', 'npm'))
         media_spec = manifest['media'][target]
-        media = install_archive(media_spec, prefix / '.runtime/media', cache)
+        media = install_archive(media_spec, prefix / '.runtime/media', cache, ('ffmpeg', 'ffprobe', 'melt'))
         paths = [str(node), str(media)]
         if os.name == 'nt':
-            env = {'MLT_REPOSITORY': str(prefix / '.runtime/media' / media_spec['repository']),
+            env = {'PLAYWRIGHT_BROWSERS_PATH': str(prefix / 'browsers'),
+                   'MLT_REPOSITORY': str(prefix / '.runtime/media' / media_spec['repository']),
                    'MLT_DATA': str(media / 'share/mlt'),
                    'MLT_PROFILES_PATH': str(media / 'share/mlt/profiles'),
                    'QT_PLUGIN_PATH': str(prefix / '.runtime/media' / media_spec['qt_plugins'])}
@@ -84,7 +118,13 @@ def main() -> None:
     effective.update(env)
     for name, flags in [('node', ['--version']), ('npm', ['--version']),
                         ('ffmpeg', ['-version']), ('ffprobe', ['-version']), ('melt', ['-version'])]:
-        binary = shutil.which(name, path=effective['PATH'])
+        if args.system_runtime:
+            binary = shutil.which(name, path=effective['PATH'])
+        else:
+            # A missing bundled binary must not silently verify an unrelated
+            # global tool and then save the incomplete runtime as ready.
+            bin_dir = node if name in ('node', 'npm') else media
+            binary = _bundled_command(bin_dir, name)
         if not binary:
             raise RuntimeError(f'{name} is missing. Setup cannot claim success.')
         result = subprocess.run([binary, *flags], env=effective, capture_output=True, text=True, timeout=30)
