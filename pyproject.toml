@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "open-edit"
-version = "1.5.0+orca.rune.1"
+version = "1.5.0+orca.rune.2"
 description = "Orca native desktop editing engine and MCP server"
 requires-python = ">=3.11.8"
 license = "MIT AND MPL-2.0 AND OFL-1.1"
@@ -13,6 +13,7 @@ dependencies = [
     "fastapi>=0.110", "lxml>=5.0", "mcp>=1.30,<2", "numpy>=2,<3",
     "opencv-contrib-python-headless==4.13.0.92", "pillow>=10",
     "pydantic>=2", "python-multipart>=0.0.9", "pyyaml>=6", "uvicorn[standard]>=0.27",
+    "arabic-reshaper>=3; sys_platform == 'win32'", "python-bidi>=0.6; sys_platform == 'win32'",
 ]
 [project.optional-dependencies]
 agent = ["anthropic>=0.39", "openai>=1.30"]

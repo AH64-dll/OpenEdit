@@ -455,6 +455,9 @@ fn keyboard(s: &mut Editor, e: &KeyEvent, tx: &mut Tx) -> bool {
     true
 }
 fn main() {
+    // The icon build.rs embeds, for the title bar, taskbar and Alt+Tab.
+    #[cfg(windows)]
+    rune::set_app_icon_resource(1);
     rune::App::new(AppSpec {
         setup: Some(setup),
         poll: Some(poll),

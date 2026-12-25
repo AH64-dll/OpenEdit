@@ -421,14 +421,19 @@ def _video_track_overlay_clips(
                     source_end_frame=start_frame + count,
                 ))
             else:
+                asset = store.get(clip.asset_hash) if store is not None else None
+                # An image decodes to one frame. Loop it for the clip's length,
+                # otherwise the layer vanishes after its first frame.
+                still = asset is not None and asset.type == "image"
                 overlays.append(OverlayClip(
                     position_sec=clip.position_sec,
                     duration_sec=dur,
                     media_path=Path(path),
                     label=track.track_id,
                     alpha=True,
-                    in_point_sec=clip.in_point_sec,
+                    in_point_sec=0.0 if still else clip.in_point_sec,
                     z_index=timeline.tracks.index(track),
+                    still=still,
                 ))
     return overlays
 

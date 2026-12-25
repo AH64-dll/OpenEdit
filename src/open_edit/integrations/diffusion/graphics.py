@@ -92,7 +92,8 @@ def stop_worker() -> None:
 
 def _worker(request: dict, scratch: Path, *, timeout: int = 180) -> dict:
     if not graphics_ready():
-        raise ValueError('Graphics worker missing. Run python -m open_edit.integrations.diffusion.setup --graphics --chromium')
+        raise ValueError('Graphics worker missing. Run Orca Editor Setup again and tick "Text and shape layers", '
+                         'or run: open_edit setup graphics')
     request_path = scratch / 'request.json'
     request_path.write_text(json.dumps({**request, 'scratch': str(scratch)}), encoding='utf-8')
     with tempfile.TemporaryFile() as output:

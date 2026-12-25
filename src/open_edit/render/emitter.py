@@ -235,12 +235,25 @@ def _continuous_audio(left: Clip, right: Clip) -> bool:
     )
 
 
+_BACKGROUND_ID = "timeline_background"
+
+
+def _emit_gap(playlist: etree._Element, frames: int, *, black: bool) -> None:
+    if black:
+        etree.SubElement(playlist, "entry", attrib={
+            "producer": _BACKGROUND_ID, "in": "0", "out": str(frames - 1),
+        })
+    else:
+        etree.SubElement(playlist, "blank", attrib={"length": str(frames)})
+
+
 def emit_timeline(
     timeline: Timeline,
     config: EmitterConfig | None = None,
     asset_paths: dict[str, str] | None = None,
     *,
     hwaccel: bool = False,
+    background: bool = True,
 ) -> str:
     """Emit a Timeline as MLT XML.
 
@@ -254,6 +267,10 @@ def emit_timeline(
     path. With no map, inspection XML retains symbolic keys. An execution
     caller that supplies a map must resolve every emitted clip: a missing
     key must not become an arbitrary MLT resource or silently blank media.
+
+    MLT draws a white or gray test frame wherever no track supplies a picture.
+    ``background`` therefore fills gaps on the lowest visible video track with
+    black. Disable it only for layer passes that must keep their alpha.
     """
     if config is None:
         config = EmitterConfig()
@@ -305,8 +322,24 @@ def emit_timeline(
             etree.SubElement(producer, "property", attrib={"name": "hwaccel"}).text = "cuda"
             etree.SubElement(producer, "property", attrib={"name": "hwaccel_device"}).text = "0"
 
+    total_frames = round(timeline.duration_sec * fps_num / fps_den)
+    video_track_indices = [
+        i for i, track in enumerate(timeline.tracks)
+        if track.kind == "video" and not track.hidden
+    ]
+    base_index = video_track_indices[0] if background and video_track_indices else None
+    if background:
+        black = etree.SubElement(root, "producer", attrib={"id": _BACKGROUND_ID})
+        # Color producers default to 15000 frames, which would truncate long gaps.
+        for name, value in (
+            ("length", str(max(1, total_frames))),
+            ("mlt_service", "color"),
+            ("resource", "black"),
+        ):
+            etree.SubElement(black, "property", attrib={"name": name}).text = value
+
     playlist_track_ids: list[str] = []
-    for track in timeline.tracks:
+    for track_index, track in enumerate(timeline.tracks):
         playlist = etree.SubElement(root, "playlist", attrib={
             "id": f"playlist_{track.track_id}",
         })
@@ -322,7 +355,7 @@ def emit_timeline(
             end_frame = round((clip.position_sec + clip_dur) * fps_num / fps_den)
             count = max(1, end_frame - start_frame)
             if start_frame > current_frame:
-                etree.SubElement(playlist, "blank", attrib={"length": str(start_frame - current_frame)})
+                _emit_gap(playlist, start_frame - current_frame, black=track_index == base_index)
             source_in = round(clip.in_point_sec * fps_num / fps_den)
             entry = etree.SubElement(playlist, "entry", attrib={
                 "producer": f"producer_{clip.asset_hash}",
@@ -352,9 +385,9 @@ def emit_timeline(
                     _emit_filter(entry, effect, fps_num, fps_den, clip_in=clip.in_point_sec, clip_duration=clip_dur)
             current_frame = max(start_frame, current_frame) + count
 
-        trailing = round(timeline.duration_sec * fps_num / fps_den) - current_frame
+        trailing = total_frames - current_frame
         if trailing > 0:
-            etree.SubElement(playlist, "blank", attrib={"length": str(trailing)})
+            _emit_gap(playlist, trailing, black=track_index == base_index)
 
         for effect in track.effects:
             if not effect.enabled:
@@ -366,12 +399,17 @@ def emit_timeline(
 
         playlist_track_ids.append(track.track_id)
 
+    background_only = background and base_index is None and total_frames > 0
+    if background_only:
+        playlist = etree.SubElement(root, "playlist", attrib={"id": f"playlist_{_BACKGROUND_ID}"})
+        _emit_gap(playlist, total_frames, black=True)
+
     # The tractor must come AFTER the playlists: MLT's XML parser resolves
     # <track producer="..."> references at parse time, so a tractor emitted
     # first silently gets unresolved (empty) tracks.
     tractor = etree.SubElement(root, "tractor", attrib={
         "id": "tractor0",
-        "out": str(max(0, round(timeline.duration_sec * fps_num / fps_den) - 1)),
+        "out": str(max(0, total_frames - 1)),
     })
 
     multitrack = etree.SubElement(tractor, "multitrack")
@@ -384,6 +422,12 @@ def emit_timeline(
             **({'hide': 'both' if hidden and muted else 'video' if hidden else 'audio'} if hidden or muted else {}),
         })
 
+    if background_only:
+        # Last, so the audio track indices used by the mix below stay unchanged.
+        etree.SubElement(multitrack, "track", attrib={
+            "producer": f"playlist_{_BACKGROUND_ID}", "hide": "audio",
+        })
+
     # Sum audible tracks rather than relying on multitrack's frame choice.
     for upper in range(1, len(timeline.tracks)):
         trans = etree.SubElement(tractor, 'transition', attrib={'id': f'audio_mix_{upper}', 'mlt_service': 'mix'})
@@ -393,9 +437,6 @@ def emit_timeline(
     # Composite higher video tracks over lower ones. Without this, melt's
     # multitrack can render blank/silent when more than one video track exists
     # (e.g. Remotion graphics on video_graphics over v1 talk footage).
-    video_track_indices = [
-        i for i, track in enumerate(timeline.tracks) if track.kind == "video"
-    ]
     for upper in video_track_indices[1:]:
         lower = video_track_indices[0]
         trans = etree.SubElement(tractor, "transition", attrib={

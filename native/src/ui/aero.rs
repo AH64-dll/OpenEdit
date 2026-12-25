@@ -504,11 +504,15 @@ fn library(s: &Editor) -> El {
                                     .grow(1.)
                                     .gap(4.)
                                     .child(caption(string(&a["name"])).truncate_middle())
-                                    .child(small(format!(
-                                        "{}  ·  {}",
-                                        string(&a["kind"]),
-                                        stamp(number(&a["length"]))
-                                    ))),
+                                    .child(small(if a["kind"] == "image" {
+                                        "image  ·  5s still".into()
+                                    } else {
+                                        format!(
+                                            "{}  ·  {}",
+                                            string(&a["kind"]),
+                                            stamp(number(&a["length"]))
+                                        )
+                                    })),
                             )
                             .child(icon(&PLUS, 16.).color(c(BLUE)))
                             .on_press(move |s: &mut Editor| {
@@ -913,7 +917,7 @@ pub(super) fn studio(s: &Editor) -> El {
         );
     if ready == Disabled {
         body = body.child(hint(
-            "Text and shape layers require the optional graphics worker.",
+            "Text and shape layers are not installed. To add them, close Orca, run Orca Editor Setup again and tick \"Text and shape layers\". Captions work without them.",
         ));
     }
     for (title, kind, items) in [

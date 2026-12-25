@@ -20,7 +20,8 @@ _SCALE = re.compile(r"^\d{2,5}x\d{2,5}$")
 PreviewPlane = Literal["video", "audio", "mux"]
 # MLT uses inclusive out frames. v1 proxies could contain a repeated boundary frame.
 # v3 slices use the same absolute timeline frame boundaries as whole exports.
-EDIT_BOUNDARY_VERSION = 3
+# v4 renders timeline gaps as black. Earlier cached previews show them white.
+EDIT_BOUNDARY_VERSION = 4
 _PREVIEW_CHUNK_GEOMETRY = (640, 360)
 
 

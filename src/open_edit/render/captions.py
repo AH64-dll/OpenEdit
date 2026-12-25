@@ -2,14 +2,18 @@
 
 from __future__ import annotations
 
+import functools
 import hashlib
 import json
 import os
 import re
+import shutil
+import subprocess
 import tempfile
+import unicodedata
 from pathlib import Path
 
-from PIL import Image, ImageDraw, ImageFont
+from PIL import Image, ImageDraw, ImageFont, features
 
 from open_edit.ir.captions import CaptionCue
 from open_edit.render.pipe_builder import OverlayClip
@@ -28,15 +32,79 @@ def font_path(root: Path, font_id: str | None) -> Path:
     return path
 
 
+# Windows fonts by script: Latin/Arabic/Hebrew, Chinese, Japanese, Korean, Indic, Thai, symbols.
+_WINDOWS_FONTS = ("segoeui.ttf", "arial.ttf", "msyh.ttc", "msgothic.ttc", "malgun.ttf",
+                  "Nirmala.ttc", "Nirmala.ttf", "LeelawUI.ttf", "seguiemj.ttf", "seguisym.ttf")
+
+
+@functools.lru_cache(maxsize=256)
+def _missing(path: str, characters: str) -> int:
+    """How many of these characters the font would draw as an empty box."""
+    font = ImageFont.truetype(path, 32)
+
+    def glyph(character: str) -> tuple:
+        mask = font.getmask(character)
+        return mask.size, bytes(mask)
+
+    box = glyph("\U0010ffff")
+    return sum(glyph(character) == box for character in characters)
+
+
+def _system_fonts(characters: str) -> list[str]:
+    if os.name == "nt":
+        folders = [Path(os.environ.get("SystemRoot", r"C:\Windows")) / "Fonts"]
+        return [str(folder / name) for folder in folders for name in _WINDOWS_FONTS if (folder / name).is_file()]
+    fc_list = shutil.which("fc-list")
+    if not fc_list:
+        return []
+    charset = " ".join(f"{ord(character):x}" for character in characters)
+    try:
+        found = subprocess.run([fc_list, f":charset={charset}:scalable=true", "file"],
+                               capture_output=True, text=True, timeout=10).stdout
+    except (OSError, subprocess.SubprocessError):
+        return []
+    paths = sorted(line.rstrip().rstrip(":") for line in found.splitlines() if line.strip())
+    return sorted(paths, key=lambda path: not re.search(r"Regular|Book|Sans\.", path))[:8]
+
+
+@functools.lru_cache(maxsize=256)
+def _covering_font(path: str, characters: str) -> str:
+    """Keep the chosen font unless it lacks characters that a system font can draw."""
+    best, fewest = path, _missing(path, characters)
+    if not fewest:
+        return path
+    for candidate in _system_fonts(characters):
+        try:
+            missing = _missing(candidate, characters)
+        except OSError:
+            continue
+        if missing < fewest:
+            best, fewest = candidate, missing
+        if not fewest:
+            break
+    return best
+
+
+def _visual(line: str) -> str:
+    """Join and order right-to-left text when Pillow has no Raqm to do it (Windows)."""
+    if features.check("raqm") or not any(unicodedata.bidirectional(c) in ("R", "AL") for c in line):
+        return line
+    from arabic_reshaper import reshape
+    from bidi.algorithm import get_display
+
+    return get_display(reshape(line))
+
+
 def caption_image(root: Path, cue: CaptionCue, width: int, height: int) -> Path:
     if not 16 <= width <= 7680 or not 16 <= height <= 7680:
         raise ValueError("Invalid caption canvas dimensions")
     style = cue.style
-    path = font_path(root, style.font_id)
+    characters = "".join(sorted({c for c in cue.text if unicodedata.category(c)[0] not in "CZ"}))
+    path = Path(_covering_font(str(font_path(root, style.font_id)), characters))
     identity = hashlib.sha256(
         json.dumps(
             {
-                "schema": 1,
+                "schema": 2,
                 "text": cue.text,
                 "style": style.model_dump(),
                 "size": [width, height],
@@ -61,7 +129,7 @@ def caption_image(root: Path, cue: CaptionCue, width: int, height: int) -> Path:
     for paragraph in cue.text.split("\n"):
         line = ""
         for char in paragraph:
-            if line and draw.textlength(line + char, font=font) > box_width:
+            if line and draw.textlength(_visual(line + char), font=font) > box_width:
                 # Prefer a word boundary, while still wrapping unbroken text.
                 split = line.rfind(" ")
                 if split > 0:
@@ -73,7 +141,7 @@ def caption_image(root: Path, cue: CaptionCue, width: int, height: int) -> Path:
             else:
                 line += char
         lines.append(line)
-    text = "\n".join(lines)
+    text = "\n".join(map(_visual, lines))
     spacing = max(1, round(style.font_size * scale * 0.2))
     bounds = draw.multiline_textbbox((0, 0), text, font=font, spacing=spacing, stroke_width=stroke)
     text_width, text_height = bounds[2] - bounds[0], bounds[3] - bounds[1]

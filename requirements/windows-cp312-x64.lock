@@ -5,6 +5,8 @@ annotated-doc==0.0.5 --hash=sha256:117bac03a25ede5df5440e855b32d556049ca169ead22
 annotated-types==0.8.0 --hash=sha256:f072f4d804ea359e4eaf198b1af7a8b0943881a87f31bb764f8bf219bb9419e0
 # anyio-4.15.1-py3-none-any.whl
 anyio==4.15.1 --hash=sha256:6152fdbbf9a77fdec97731721bebf7c4c44f7c29b424b0065826173efc7ed101
+# arabic_reshaper-3.1.0-py3-none-any.whl
+arabic-reshaper==3.1.0 --hash=sha256:ab71c16c18550443e07e7d3e99f30cf076fb84acc081118a3d6001c09d5b5fff
 # attrs-26.1.0-py3-none-any.whl
 attrs==26.1.0 --hash=sha256:c647aa4a12dfbad9333ca4e71fe62ddc36f4e63b2d260a37a8b83d2f043ac309
 # certifi-2026.7.22-py3-none-any.whl
@@ -55,6 +57,8 @@ pydantic-core==2.50.1 --hash=sha256:132529c83901437ff642f585216831bf5fd7a91df668
 pydantic-settings==2.15.0 --hash=sha256:0ba092c291c94baceb5eff768aa0d56400a457585bc0175925a5a5510303da42
 # pyjwt-2.15.1-py3-none-any.whl
 pyjwt==2.15.1 --hash=sha256:42d59d631f7768a1028a64c7ff581a9bf7519804daf91fc5b6c56e30eec5e193
+# python_bidi-0.6.12-cp312-cp312-win_amd64.whl
+python-bidi==0.6.12 --hash=sha256:cc83590828d48a727923711a1b4e539f40247cae02d7b6fb6d8e22ef532685e5
 # python_dotenv-1.2.4-py3-none-any.whl
 python-dotenv==1.2.4 --hash=sha256:42269a8a5b3fd54ffa6f3d84b18abed50064717576b4ecf03dc4a55d8aa04fdc
 # python_multipart-0.0.32-py3-none-any.whl

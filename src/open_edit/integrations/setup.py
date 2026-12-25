@@ -25,7 +25,7 @@ def install(feature: str) -> None:
                     command += ['--chromium']
             elif not chromium_available():
                 command += ['--chromium']
-        subprocess.run(command, check=True, timeout=600)
+        subprocess.run(command, check=True, timeout=3600)
         return
     directory = Path(__file__).parent / ('remotion' if feature == 'legacy-remotion' else 'hyperframes')
     if feature not in ('html', 'legacy-remotion'):

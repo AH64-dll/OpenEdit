@@ -1,4 +1,11 @@
 {
+  "python": {
+    "windows-x64": {
+      "url": "https://api.nuget.org/v3-flatcontainer/python/3.12.10/python.3.12.10.nupkg",
+      "sha256": "0eb85c2dfccccf1b17352de4c397f69194035b7d37149eacc16f1147d93de3b8",
+      "directory": "tools"
+    }
+  },
   "node": {
     "windows-x64": {
       "url": "https://nodejs.org/dist/v24.21.0/node-v24.21.0-win-x64.zip",

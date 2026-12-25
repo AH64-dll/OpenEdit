@@ -35,8 +35,14 @@ Add `--graphics` to setup with Node.js and npm available to enable JSX edits, gr
 
 ## Windows x64
 
-Extract the entire **Orca-Editor-Rune-Windows-x64.zip** and follow its own **START-HERE.md**. Install CPython 3.12 x64, then run **Install-Orca.cmd** and **Start-Orca.cmd** from that extraction. The executable requires the installed engine environment and media tools. This is an unsigned cross-compiled Windows build with static package verification. Installation, playback and export still need testing on Windows.
+Run `Orca-Editor-Setup-<version>.exe` on 64-bit Windows 10 or 11, then open **Orca Editor** from the Start menu. Setup needs an internet connection and about 2 GB of free space. It does not need admin rights, Python or any other program. It downloads pinned, checksum-verified copies of Python, FFmpeg/MLT (from Shotcut), Node.js and the Python libraries into `%LOCALAPPDATA%\OrcaEditor`. New projects go in `Orca Projects` in your user folder.
+
+Text and shape layers are optional and off by default. They add Chromium (about 430 MB installed), which draws them in the background. To add them later, run setup again and tick **Text and shape layers**. Captions work without them.
+
+Remove it from **Settings > Apps > Installed apps**. Projects are kept. If setup fails, run it again to continue. Its log is `%LOCALAPPDATA%\OrcaEditor\setup-log.txt`. Setup is not code-signed, so Windows SmartScreen may warn about an unknown publisher.
+
+**Orca-Editor-Rune-Windows-x64.zip** holds the same files with script launchers. Follow its **START-HERE.md**.
 
 ## Development checks
 
-Run `.venv/bin/python -m pytest -q` and `(cd native && cargo test --locked)`. The tests cover real MCP review, revision conflicts, native theme switching, preview, export and selected rendering edge cases. Run `python3 scripts/package_rune_linux.py` after a release build to create the Linux archive. For Windows, build `orca-editor.exe` from `native/` with `cargo build --locked --release --target x86_64-pc-windows-gnu`, then run `python3 scripts/package_rune_windows.py` from the checkout root.
+Run `.venv/bin/python -m pytest -q` and `(cd native && cargo test --locked)`. The tests cover real MCP review, revision conflicts, native theme switching, preview, export and selected rendering edge cases. Run `python3 scripts/package_rune_linux.py` after a release build to create the Linux archive. For Windows, build `orca-editor.exe` from `native/` with `cargo build --locked --release --target x86_64-pc-windows-gnu`, then run `python3 scripts/package_rune_windows.py` and `python3 scripts/build_windows_setup.py` from the checkout root. These need the MinGW-w64 compiler (including `windres`), `uv` and NSIS 3. For a new version, update `pyproject.toml`, `uv.lock` and `native/assets/orca.rc`.

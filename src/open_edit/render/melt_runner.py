@@ -4,6 +4,7 @@ from __future__ import annotations
 import contextlib
 import dataclasses
 import os
+import re
 import subprocess
 import sys
 import threading
@@ -107,6 +108,8 @@ class PipeResult:
     frames_requested: int = 0
     frame_elapsed_sec: float = 0.0
     frame_error: str = ""
+    # Video frames FFmpeg reported writing; None when it reported no count.
+    frames_encoded: int | None = None
 
 
 # Legacy private frame consumers can read fixed fd numbers instead of FFmpeg's
@@ -361,13 +364,14 @@ def _run_pipe_with_frame_feeders(
             _terminate_process(melt)
             melt_rc = melt.wait()
         melt_elapsed = time.monotonic() - melt_wait_t0
-        def error_tail(file):
+        def error_tail(file, size=2048):
             file.seek(0, os.SEEK_END)
-            file.seek(max(0, file.tell() - 2048))
+            file.seek(max(0, file.tell() - size))
             return file.read().decode("utf-8", errors="replace").strip()
 
         melt_err = error_tail(melt_err_f)
         ff_err = error_tail(ff_err_f)
+        counts = re.findall(r"frame=\s*(\d+)", error_tail(ff_err_f, 16384))
 
     stderr = "\n".join(
         part
@@ -419,6 +423,7 @@ def _run_pipe_with_frame_feeders(
         ffmpeg_elapsed_sec=ffmpeg_elapsed,
         frames_requested=frame_count,
         frame_elapsed_sec=frame_elapsed,
+        frames_encoded=int(counts[-1]) if counts else None,
     )
 
 
@@ -433,12 +438,22 @@ def run_pipe(
     clients = list(frame_clients)
     active_feeders: list[FrameFeeder] = list(frame_feeders)
     try:
-        return _run_pipe_with_frame_feeders(
-            cmds,
-            timeout_s=timeout_s,
-            frame_clients=clients,
-            supplied_feeders=frame_feeders,
-            active_feeders=active_feeders,
+        # melt can rarely exit with success without sending one frame. FFmpeg then
+        # also succeeds and writes a file that has sound but no picture.
+        attempts = 1 if cmds.frame_overlays else 2
+        for _ in range(attempts):
+            result = _run_pipe_with_frame_feeders(
+                cmds,
+                timeout_s=timeout_s,
+                frame_clients=clients,
+                supplied_feeders=frame_feeders,
+                active_feeders=active_feeders,
+            )
+            if result.returncode != 0 or result.frames_encoded != 0:
+                return result
+        raise PipeRunError(
+            "The video engine produced no picture. Close other heavy programs and try again. "
+            + result.stderr[-400:]
         )
     finally:
         for feeder in active_feeders:

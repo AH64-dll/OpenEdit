@@ -31,7 +31,7 @@ def materialize_layer(track: Track, duration: float, asset_paths: dict[str, str]
     config = EmitterConfig(profile={k: getattr(profile, k) for k in
                                    ('width', 'height', 'frame_rate_num', 'frame_rate_den')})
     layer = track.model_copy(deep=True, update={'muted': True, 'hidden': False, 'solo': False})
-    xml = emit_timeline(Timeline(tracks=[layer], duration_sec=duration), config, asset_paths)
+    xml = emit_timeline(Timeline(tracks=[layer], duration_sec=duration), config, asset_paths, background=False)
     identity = hashlib.sha256((xml + '\nlayer-effects-v2').encode()).hexdigest()
     cache_dir.mkdir(parents=True, exist_ok=True)
     output = cache_dir / f'{identity}.mov'
